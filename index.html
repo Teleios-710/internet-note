@@ -1,113 +1,346 @@
-<!DOCTYPE html>
-<html lang="ko">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>개인별 개념 노트</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
-  <header class="note-header">
-    <div class="header-top">
-      <div class="brand-group">
-        <h1 class="app-title">개념 노트</h1>
-        <span id="currentUserBadge" class="user-badge">사용자: 기본 사용자</span>
-      </div>
+const ACTIVE_USER_KEY = "concept_note_active_user";
 
-      <div class="header-actions">
-        <button type="button" id="switchUserBtn" class="switch-user-btn">사용자 전환</button>
-        <button type="button" id="newNoteBtn" class="new-note-btn">+ 새 노트</button>
-      </div>
-    </div>
+const currentUserBadge = document.getElementById("currentUserBadge");
+const switchUserBtn = document.getElementById("switchUserBtn");
+const newNoteBtn = document.getElementById("newNoteBtn");
+const titleSearch = document.getElementById("titleSearch");
+const clearSearchBtn = document.getElementById("clearSearchBtn");
+const tagBar = document.getElementById("tagBar");
+const savedTagDatalist = document.getElementById("savedTagDatalist");
 
-    <div class="search-wrap">
-      <label for="titleSearch" class="sr-only">제목 검색</label>
-      <input
-        type="search"
-        id="titleSearch"
-        class="title-search"
-        placeholder="내 노트 제목 검색..."
-        autocomplete="off"
-      >
-      <button type="button" id="clearSearchBtn" class="clear-btn">지우기</button>
-    </div>
+const noteList = document.getElementById("noteList");
+const noteCount = document.getElementById("noteCount");
+const activeFilterLabel = document.getElementById("activeFilterLabel");
+const emptyListMsg = document.getElementById("emptyListMsg");
 
-    <nav id="tagBar" class="tag-bar" aria-label="내 저장 태그 목록">
-      <button type="button" class="tag-chip is-active" data-tag="전체">전체</button>
-    </nav>
-  </header>
+const emptyViewerMsg = document.getElementById("emptyViewerMsg");
+const viewerCard = document.getElementById("viewerCard");
+const viewerTag = document.getElementById("viewerTag");
+const viewerDate = document.getElementById("viewerDate");
+const viewerTitle = document.getElementById("viewerTitle");
+const viewerBody = document.getElementById("viewerBody");
+const deleteNoteBtn = document.getElementById("deleteNoteBtn");
 
-  <main class="workspace">
-    <section class="note-list-panel" aria-label="내 노트 목록">
-      <div class="panel-meta">
-        <span id="noteCount">노트 0개</span>
-        <span id="activeFilterLabel">필터: 전체</span>
-      </div>
+const noteForm = document.getElementById("noteForm");
+const cancelFormBtn = document.getElementById("cancelFormBtn");
+const noteTitleInput = document.getElementById("noteTitleInput");
+const noteTagInput = document.getElementById("noteTagInput");
+const noteContentInput = document.getElementById("noteContentInput");
 
-      <ul id="noteList" class="note-list"></ul>
+let currentUser = localStorage.getItem(ACTIVE_USER_KEY) || "기본 사용자";
+let notes = [];
+let savedTags = [];
+let activeTag = "전체";
+let selectedNoteId = null;
 
-      <p id="emptyListMsg" class="empty-msg">
-        아직 작성한 노트가 없습니다. 상단의 <strong>+ 새 노트</strong>를 눌러 첫 노트를 적어 보세요.
-      </p>
-    </section>
+function getStorageKey(userName) {
+  return `concept_note_data_${encodeURIComponent(userName)}`;
+}
 
-    <section class="note-viewer-panel" aria-label="노트 작성 및 보기">
-      <div id="emptyViewerMsg" class="empty-viewer-msg">
-        <strong>+ 새 노트</strong> 버튼을 누르면 바로 노트를 작성할 수 있습니다.
-      </div>
+function normalizeTag(rawTag) {
+  return rawTag.trim().replace(/^#+/, "").trim();
+}
 
-      <article id="viewerCard" class="viewer-card" hidden>
-        <div class="viewer-top">
-          <div class="viewer-meta-left">
-            <span id="viewerTag" class="viewer-tag"></span>
-            <span id="viewerDate" class="viewer-date"></span>
-          </div>
-          <button type="button" id="deleteNoteBtn" class="delete-btn">삭제</button>
-        </div>
-        <h2 id="viewerTitle" class="viewer-title"></h2>
-        <div id="viewerBody" class="viewer-body"></div>
-      </article>
+function syncUnusedTags() {
+  const usedTags = new Set(notes.map((item) => item.tag).filter(Boolean));
+  savedTags = savedTags.filter((tag) => usedTags.has(tag));
+  if (activeTag !== "전체" && !savedTags.includes(activeTag)) {
+    activeTag = "전체";
+  }
+}
 
-      <form id="noteForm" class="note-form" hidden>
-        <h2 class="form-title">새 노트 작성</h2>
+function loadUserData(userName) {
+  currentUser = userName;
+  localStorage.setItem(ACTIVE_USER_KEY, currentUser);
+  currentUserBadge.textContent = `사용자: ${currentUser}`;
 
-        <label for="noteTitleInput" class="field-label">제목</label>
-        <input
-          type="text"
-          id="noteTitleInput"
-          class="field-input"
-          placeholder="개념 이름이나 노트 제목을 입력하세요"
-          required
-        >
+  const raw = localStorage.getItem(getStorageKey(currentUser));
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      notes = Array.isArray(parsed.notes) ? parsed.notes : [];
+      savedTags = Array.isArray(parsed.tags) ? parsed.tags : [];
+    } catch {
+      notes = [];
+      savedTags = [];
+    }
+  } else {
+    notes = [];
+    savedTags = [];
+  }
 
-        <label for="noteTagInput" class="field-label">태그</label>
-        <input
-          type="text"
-          id="noteTagInput"
-          class="field-input"
-          list="savedTagDatalist"
-          placeholder="예: 웹, 보안, 자료구조 (입력 후 재사용 가능)"
-          autocomplete="off"
-        >
-        <datalist id="savedTagDatalist"></datalist>
+  activeTag = "전체";
+  titleSearch.value = "";
+  selectedNoteId = notes.length > 0 ? notes[0].id : null;
 
-        <label for="noteContentInput" class="field-label">내용</label>
-        <textarea
-          id="noteContentInput"
-          class="field-textarea"
-          rows="8"
-          placeholder="배운 개념과 설명을 입력하세요"
-          required
-        ></textarea>
+  renderTagControls();
+  renderNoteList();
+  filterNotes();
 
-        <div class="form-actions">
-          <button type="submit" class="save-btn">저장</button>
-          <button type="button" id="cancelFormBtn" class="cancel-btn">취소</button>
-        </div>
-      </form>
-    </section>
-  </main>
+  noteForm.hidden = true;
+  if (selectedNoteId) {
+    showViewer(selectedNoteId);
+  } else {
+    viewerCard.hidden = true;
+    emptyViewerMsg.hidden = false;
+  }
+}
 
-  <script src="script.js"></script>
-</body>
-</html>
+function saveUserData() {
+  const payload = {
+    notes,
+    tags: savedTags
+  };
+  localStorage.setItem(getStorageKey(currentUser), JSON.stringify(payload));
+}
+
+function renderTagControls() {
+  tagBar.innerHTML = "";
+
+  const allBtn = document.createElement("button");
+  allBtn.type = "button";
+  allBtn.className = "tag-chip" + (activeTag === "전체" ? " is-active" : "");
+  allBtn.dataset.tag = "전체";
+  allBtn.textContent = "전체";
+  allBtn.addEventListener("click", () => {
+    activeTag = "전체";
+    renderTagControls();
+    filterNotes();
+  });
+  tagBar.appendChild(allBtn);
+
+  savedTagDatalist.innerHTML = "";
+
+  savedTags.forEach((tag) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "tag-chip" + (activeTag === tag ? " is-active" : "");
+    chip.dataset.tag = tag;
+    chip.textContent = `#${tag}`;
+    chip.addEventListener("click", () => {
+      activeTag = activeTag === tag ? "전체" : tag;
+      renderTagControls();
+      filterNotes();
+    });
+    tagBar.appendChild(chip);
+
+    const option = document.createElement("option");
+    option.value = tag;
+    savedTagDatalist.appendChild(option);
+  });
+}
+
+function createNoteListItem(note) {
+  const li = document.createElement("li");
+  li.className = "note-item" + (note.id === selectedNoteId ? " is-selected" : "");
+  li.dataset.id = note.id;
+  li.dataset.title = note.title;
+  li.dataset.tag = note.tag || "";
+
+  const titleDiv = document.createElement("div");
+  titleDiv.className = "note-item-title";
+  titleDiv.textContent = note.title;
+
+  const previewP = document.createElement("p");
+  previewP.className = "note-item-preview";
+  previewP.textContent = note.content.replace(/\n+/g, " ");
+
+  const footerDiv = document.createElement("div");
+  footerDiv.className = "note-item-footer";
+
+  const tagSpan = document.createElement("span");
+  tagSpan.className = "mini-tag";
+  tagSpan.textContent = note.tag ? `#${note.tag}` : "태그 없음";
+
+  const timeEl = document.createElement("time");
+  timeEl.textContent = note.date;
+
+  footerDiv.appendChild(tagSpan);
+  footerDiv.appendChild(timeEl);
+
+  li.appendChild(titleDiv);
+  li.appendChild(previewP);
+  li.appendChild(footerDiv);
+
+  li.addEventListener("click", () => {
+    showViewer(note.id);
+  });
+
+  return li;
+}
+
+function renderNoteList() {
+  noteList.innerHTML = "";
+  notes.forEach((note) => {
+    noteList.appendChild(createNoteListItem(note));
+  });
+}
+
+function showViewer(noteId) {
+  const note = notes.find((item) => item.id === noteId);
+  if (!note) return;
+
+  selectedNoteId = note.id;
+  noteForm.hidden = true;
+  emptyViewerMsg.hidden = true;
+  viewerCard.hidden = false;
+
+  viewerTitle.textContent = note.title;
+  viewerDate.textContent = note.date;
+
+  if (note.tag) {
+    viewerTag.hidden = false;
+    viewerTag.textContent = `#${note.tag}`;
+  } else {
+    viewerTag.hidden = true;
+    viewerTag.textContent = "";
+  }
+
+  viewerBody.innerHTML = "";
+  const p = document.createElement("p");
+  p.textContent = note.content;
+  viewerBody.appendChild(p);
+
+  document.querySelectorAll(".note-item").forEach((item) => {
+    item.classList.toggle("is-selected", item.dataset.id === note.id);
+  });
+}
+
+function deleteSelectedNote() {
+  if (!selectedNoteId) return;
+
+  const targetIndex = notes.findIndex((item) => item.id === selectedNoteId);
+  if (targetIndex === -1) return;
+
+  const confirmed = window.confirm("이 노트를 삭제하시겠습니까?");
+  if (!confirmed) return;
+
+  notes.splice(targetIndex, 1);
+  syncUnusedTags();
+  saveUserData();
+
+  renderTagControls();
+  renderNoteList();
+  filterNotes();
+
+  if (notes.length > 0) {
+    const nextNote = notes[Math.min(targetIndex, notes.length - 1)];
+    showViewer(nextNote.id);
+  } else {
+    selectedNoteId = null;
+    viewerCard.hidden = true;
+    emptyViewerMsg.hidden = false;
+  }
+}
+
+function openNewNoteEditor() {
+  viewerCard.hidden = true;
+  emptyViewerMsg.hidden = true;
+  noteForm.hidden = false;
+  noteForm.reset();
+  noteTitleInput.focus();
+}
+
+function filterNotes() {
+  const keyword = titleSearch.value.trim().toLowerCase();
+  const items = noteList.querySelectorAll(".note-item");
+  let visibleCount = 0;
+
+  items.forEach((item) => {
+    const title = item.dataset.title.toLowerCase();
+    const tag = item.dataset.tag;
+
+    const matchTag = activeTag === "전체" || tag === activeTag;
+    const matchTitle = keyword === "" || title.includes(keyword);
+    const isVisible = matchTag && matchTitle;
+
+    item.hidden = !isVisible;
+    if (isVisible) {
+      visibleCount += 1;
+    }
+  });
+
+  noteCount.textContent = `노트 ${visibleCount}개`;
+  activeFilterLabel.textContent =
+    activeTag === "전체" ? "필터: 전체" : `필터: #${activeTag}`;
+
+  if (notes.length === 0) {
+    emptyListMsg.hidden = false;
+    emptyListMsg.innerHTML =
+      "아직 작성한 노트가 없습니다. 상단의 <strong>+ 새 노트</strong>를 눌러 첫 노트를 적어 보세요.";
+  } else if (visibleCount === 0) {
+    emptyListMsg.hidden = false;
+    emptyListMsg.textContent = "조건에 맞는 제목이나 태그의 노트가 없습니다.";
+  } else {
+    emptyListMsg.hidden = true;
+  }
+}
+
+deleteNoteBtn.addEventListener("click", deleteSelectedNote);
+
+switchUserBtn.addEventListener("click", () => {
+  const inputName = window.prompt(
+    "사용할 사용자 이름(또는 닉네임)을 입력하세요.\n다른 이름을 입력하면 그 사람의 노트 공간이 열립니다.",
+    currentUser
+  );
+  if (inputName === null) return;
+  const trimmed = inputName.trim();
+  if (!trimmed) return;
+  loadUserData(trimmed);
+});
+
+newNoteBtn.addEventListener("click", openNewNoteEditor);
+
+cancelFormBtn.addEventListener("click", () => {
+  noteForm.reset();
+  noteForm.hidden = true;
+  if (selectedNoteId && notes.some((item) => item.id === selectedNoteId)) {
+    viewerCard.hidden = false;
+  } else {
+    emptyViewerMsg.hidden = false;
+  }
+});
+
+noteForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+
+  const title = noteTitleInput.value.trim();
+  const tag = normalizeTag(noteTagInput.value);
+  const content = noteContentInput.value.trim();
+  if (!title || !content) return;
+
+  const newNote = {
+    id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    title,
+    tag,
+    content,
+    date: new Date().toLocaleDateString("ko-KR", {
+      month: "long",
+      day: "numeric"
+    })
+  };
+
+  notes.unshift(newNote);
+  selectedNoteId = newNote.id;
+
+  if (tag && !savedTags.includes(tag)) {
+    savedTags.push(tag);
+    renderTagControls();
+  }
+
+  saveUserData();
+  noteForm.reset();
+  renderNoteList();
+  filterNotes();
+  showViewer(newNote.id);
+});
+
+titleSearch.addEventListener("input", filterNotes);
+
+clearSearchBtn.addEventListener("click", () => {
+  titleSearch.value = "";
+  filterNotes();
+  titleSearch.focus();
+});
+
+loadUserData(currentUser);
